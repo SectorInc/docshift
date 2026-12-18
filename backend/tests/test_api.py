@@ -61,6 +61,27 @@ def test_images_to_pdf_separate_returns_zip():
     assert len(zipfile.ZipFile(io.BytesIO(r.content)).namelist()) == 2
 
 
+def test_images_to_pdf_separate_keeps_duplicate_filenames():
+    from pypdf import PdfReader
+
+    response = client.post(
+        "/api/images-to-pdf",
+        data={"mode": "separate", "size": "original"},
+        files=[upload("same.png", png(color), "image/png") for color in ("red", "blue")],
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.namelist() == ["same.pdf", "same-1.pdf"]
+        assert archive.testzip() is None
+        first, second = [
+            PdfReader(io.BytesIO(archive.read(name))).pages[0].images[0].image.getpixel((0, 0))
+            for name in archive.namelist()
+        ]
+        assert first[0] > first[2]
+        assert second[2] > second[0]
+
+
 def test_limit_of_five_files():
     r = client.post("/api/images-to-pdf", files=[upload(f"{i}.png", png(), "image/png") for i in range(6)])
     assert r.status_code == 400 and "5 files" in r.json()["detail"]
